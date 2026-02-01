@@ -1,13 +1,17 @@
 # Raspberry Pi Process Manager - Architecture Plan
 
 ## Overview
-A lightweight web-based process management tool for Raspberry Pi that allows remote monitoring and control of managed processes.
+A lightweight web-based process management tool for Raspberry Pi that allows remote monitoring and control of packages and their running processes.
+
+## Terminology
+- **Package**: A registered executable (.sh file) that can be run
+- **Process**: A running instance of a package
 
 ## Requirements Summary
 1. Web UI accessible from local/public network
-2. Display list of managed processes with status
-3. Start/stop/restart process controls
-4. Register new processes via .sh file upload
+2. Display list of registered packages with their process status
+3. Start/stop/restart process controls for packages
+4. Register new packages via .sh file upload
 
 ---
 
@@ -42,7 +46,7 @@ A lightweight web-based process management tool for Raspberry Pi that allows rem
 │  └───────────────────────────────────────────────────────┘  │
 │                              │                               │
 │  ┌───────────────────────────┴───────────────────────────┐  │
-│  │                  Process Manager                       │  │
+│  │                  Package Manager                       │  │
 │  │  ┌─────────────┐  ┌─────────────┐  ┌──────────────┐  │  │
 │  │  │  Spawner    │  │  Monitor    │  │  Registry    │  │  │
 │  │  │ (subprocess)│  │  (psutil)   │  │  (SQLite)    │  │  │
@@ -52,7 +56,7 @@ A lightweight web-based process management tool for Raspberry Pi that allows rem
 │  ┌───────────────────────────┴───────────────────────────┐  │
 │  │                    File System                         │  │
 │  │  ┌─────────────┐  ┌─────────────────────────────────┐ │  │
-│  │  │ processes.db│  │ scripts/  (uploaded .sh files)  │ │  │
+│  │  │ packages.db │  │ scripts/  (uploaded .sh files)  │ │  │
 │  │  └─────────────┘  └─────────────────────────────────┘ │  │
 │  └───────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
@@ -68,10 +72,10 @@ pi_process_manager/
 ├── config.py              # Configuration settings
 ├── requirements.txt       # Python dependencies
 │
-├── process_manager/
+├── package_manager/
 │   ├── __init__.py
-│   ├── manager.py         # Core process management logic
-│   ├── models.py          # SQLite models (Process, ExecutionLog)
+│   ├── manager.py         # Core package/process management logic
+│   ├── models.py          # SQLite models (Package, Process)
 │   └── monitor.py         # Background process monitoring
 │
 ├── routes/
@@ -82,7 +86,7 @@ pi_process_manager/
 ├── templates/
 │   ├── base.html          # Base template with HTMX
 │   ├── index.html         # Main dashboard
-│   ├── process_list.html  # Process list partial (HTMX)
+│   ├── package_list.html  # Package list partial (HTMX)
 │   └── register.html      # Script upload form
 │
 ├── static/
@@ -93,35 +97,35 @@ pi_process_manager/
 │   └── .gitkeep
 │
 └── data/
-    └── processes.db       # SQLite database
+    └── packages.db        # SQLite database
 ```
 
 ---
 
 ## Data Model
 
-### Process Registry Table
+### Package Registry Table
 ```sql
-CREATE TABLE processes (
+CREATE TABLE packages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,           -- Display name
     script_path TEXT NOT NULL,           -- Path to .sh file
     description TEXT,                    -- Optional description
-    auto_restart BOOLEAN DEFAULT FALSE,  -- Restart on crash
+    auto_restart BOOLEAN DEFAULT FALSE,  -- Restart process on crash
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-### Runtime State Table
+### Process State Table
 ```sql
-CREATE TABLE process_state (
+CREATE TABLE processes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    process_id INTEGER NOT NULL,
+    package_id INTEGER NOT NULL,
     pid INTEGER,                         -- OS process ID (NULL if stopped)
     status TEXT DEFAULT 'stopped',       -- running, stopped, crashed
     started_at TIMESTAMP,
     stopped_at TIMESTAMP,
-    FOREIGN KEY (process_id) REFERENCES processes(id)
+    FOREIGN KEY (package_id) REFERENCES packages(id)
 );
 ```
 
@@ -129,37 +133,45 @@ CREATE TABLE process_state (
 
 ## API Endpoints
 
+### Package Management
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/` | Main dashboard (HTML) |
-| GET | `/api/processes` | List all registered processes with status |
-| POST | `/api/processes` | Register new process (upload .sh file) |
-| DELETE | `/api/processes/<id>` | Unregister a process |
-| POST | `/api/processes/<id>/start` | Start a process |
-| POST | `/api/processes/<id>/stop` | Stop a process |
-| POST | `/api/processes/<id>/restart` | Restart a process |
-| GET | `/api/processes/<id>/logs` | Get recent output logs |
+| GET | `/api/packages` | List all registered packages with process status |
+| POST | `/api/packages` | Register new package (upload .sh file) |
+| DELETE | `/api/packages/<id>` | Unregister a package |
+
+### Process Control
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/packages/<id>/start` | Start a process for a package |
+| POST | `/api/packages/<id>/stop` | Stop the running process |
+| POST | `/api/packages/<id>/restart` | Restart the process |
+| GET | `/api/packages/<id>/logs` | Get recent process output logs |
 
 ---
 
 ## Core Components
 
-### 1. Process Manager (`process_manager/manager.py`)
+### 1. Package Manager (`package_manager/manager.py`)
 ```python
-class ProcessManager:
-    def register(name, script_file) -> Process
-    def unregister(process_id) -> bool
-    def start(process_id) -> bool
-    def stop(process_id) -> bool
-    def restart(process_id) -> bool
-    def get_status(process_id) -> dict
-    def list_all() -> list[dict]
+class PackageManager:
+    # Package operations
+    def register(name, script_file) -> Package
+    def unregister(package_id) -> bool
+    def list_packages() -> list[dict]
+
+    # Process operations
+    def start_process(package_id) -> bool
+    def stop_process(package_id) -> bool
+    def restart_process(package_id) -> bool
+    def get_process_status(package_id) -> dict
 ```
 
-### 2. Background Monitor (`process_manager/monitor.py`)
+### 2. Background Monitor (`package_manager/monitor.py`)
 - Runs in a separate thread
 - Checks process health every 5 seconds via `psutil`
-- Updates status in database
+- Updates process status in database
 - Handles auto-restart for crashed processes
 
 ### 3. Script Storage
@@ -193,13 +205,13 @@ class ProcessManager:
 ### Phase 1: Core Backend
 1. Set up Flask application structure
 2. Create SQLite database models
-3. Implement ProcessManager class
+3. Implement PackageManager class
 4. Create basic API endpoints
 
 ### Phase 2: Web UI
 1. Create base HTML template with HTMX
-2. Build process list dashboard
-3. Add start/stop/restart controls
+2. Build package list dashboard
+3. Add start/stop/restart process controls
 4. Implement script upload form
 
 ### Phase 3: Monitoring
@@ -221,10 +233,10 @@ class ProcessManager:
 1. `app.py` - Flask app entry point
 2. `config.py` - Configuration (includes admin password hash)
 3. `requirements.txt` - Dependencies (Flask, Flask-Login, psutil, bcrypt)
-4. `process_manager/__init__.py`
-5. `process_manager/manager.py` - Core logic
-6. `process_manager/models.py` - Database models
-7. `process_manager/monitor.py` - Background monitoring
+4. `package_manager/__init__.py`
+5. `package_manager/manager.py` - Core logic
+6. `package_manager/models.py` - Database models
+7. `package_manager/monitor.py` - Background monitoring
 8. `routes/__init__.py`
 9. `routes/api.py` - API endpoints
 10. `routes/views.py` - Page routes
@@ -232,19 +244,19 @@ class ProcessManager:
 12. `templates/base.html` - Base template
 13. `templates/login.html` - Login page
 14. `templates/index.html` - Dashboard
-15. `templates/partials/process_list.html` - HTMX partial
-16. `templates/partials/process_row.html` - Single process row
+15. `templates/partials/package_list.html` - HTMX partial
+16. `templates/partials/package_row.html` - Single package row
 17. `static/css/styles.css` - Custom styles
 
 ---
 
 ## Verification Plan
 
-1. **Unit Tests**: Test ProcessManager start/stop/restart logic
+1. **Unit Tests**: Test PackageManager start/stop/restart logic
 2. **Manual Testing**:
    - Start Flask server on Pi
    - Access from MacBook browser
-   - Upload a test `.sh` script
+   - Upload a test `.sh` script as a package
    - Start/stop/restart the process
    - Verify process actually runs (`ps aux | grep`)
 3. **Network Test**: Access from different network (if public access needed)

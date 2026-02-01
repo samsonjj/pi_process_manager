@@ -14,10 +14,17 @@ from .models import get_db
 class PackageManager:
     """Manages packages and their running processes."""
 
-    def __init__(self, scripts_dir: str):
+    def __init__(self, scripts_dir: str, logs_dir: str = None):
         self.scripts_dir = scripts_dir
+        self.logs_dir = logs_dir or os.path.join(os.path.dirname(scripts_dir), 'logs')
         self._running_processes: dict[int, subprocess.Popen] = {}
         os.makedirs(scripts_dir, exist_ok=True)
+        os.makedirs(self.logs_dir, exist_ok=True)
+
+    def _get_log_path(self, package_name: str) -> str:
+        """Get the log file path for a package."""
+        safe_name = secure_filename(package_name)
+        return os.path.join(self.logs_dir, f"{safe_name}.log")
 
     def register(self, name: str, script_file, description: str = None,
                  auto_restart: bool = False) -> dict:
@@ -142,16 +149,24 @@ class PackageManager:
             raise FileNotFoundError(f"Script not found: {script_path}")
 
         try:
-            # Start process in background
+            # Open log file for output
+            log_path = self._get_log_path(package['name'])
+            log_file = open(log_path, 'a')
+            log_file.write(f"\n{'='*60}\n")
+            log_file.write(f"Process started at {datetime.now().isoformat()}\n")
+            log_file.write(f"{'='*60}\n")
+            log_file.flush()
+
+            # Start process in background with output redirected to log
             process = subprocess.Popen(
                 ['/bin/bash', script_path],
-                stdout=subprocess.PIPE,
+                stdout=log_file,
                 stderr=subprocess.STDOUT,
                 start_new_session=True
             )
 
-            # Track the process
-            self._running_processes[package_id] = process
+            # Track the process and log file
+            self._running_processes[package_id] = {'process': process, 'log_file': log_file}
 
             # Update database
             db = get_db()
@@ -189,8 +204,14 @@ class PackageManager:
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
 
-        # Remove from tracked processes
-        self._running_processes.pop(package_id, None)
+        # Remove from tracked processes and close log file
+        proc_info = self._running_processes.pop(package_id, None)
+        if proc_info and isinstance(proc_info, dict) and 'log_file' in proc_info:
+            try:
+                proc_info['log_file'].write(f"\nProcess stopped at {datetime.now().isoformat()}\n")
+                proc_info['log_file'].close()
+            except Exception:
+                pass
 
         # Update database
         db = get_db()
@@ -268,3 +289,89 @@ class PackageManager:
                     self.start_process(package_id)
 
         db.commit()
+
+    def get_logs(self, package_id: int, lines: int = 100, after_line: int = None) -> dict:
+        """Get logs for a package.
+
+        Args:
+            package_id: The package ID
+            lines: Number of lines to return (used for initial load)
+            after_line: If provided, return only lines after this line number (0-indexed)
+
+        Returns:
+            dict with logs content, line range, and total line count
+        """
+        package = self.get_package(package_id)
+        if not package:
+            return {'error': 'Package not found', 'logs': '', 'start_line': 0, 'end_line': 0}
+
+        log_path = self._get_log_path(package['name'])
+
+        if not os.path.exists(log_path):
+            return {
+                'log_path': log_path,
+                'logs': '',
+                'total_lines': 0,
+                'start_line': 0,
+                'end_line': 0,
+                'is_empty': True
+            }
+
+        try:
+            with open(log_path, 'r') as f:
+                all_lines = f.readlines()
+                total_lines = len(all_lines)
+
+                if after_line is not None:
+                    # Return only new lines after the specified line
+                    if after_line >= total_lines:
+                        # No new lines
+                        return {
+                            'log_path': log_path,
+                            'logs': '',
+                            'total_lines': total_lines,
+                            'start_line': after_line,
+                            'end_line': after_line,
+                            'has_new': False
+                        }
+                    # Get lines after the specified line
+                    new_lines = all_lines[after_line:]
+                    return {
+                        'log_path': log_path,
+                        'logs': ''.join(new_lines),
+                        'total_lines': total_lines,
+                        'start_line': after_line,
+                        'end_line': total_lines,
+                        'has_new': True
+                    }
+                else:
+                    # Initial load: get last N lines
+                    start_line = max(0, total_lines - lines)
+                    selected_lines = all_lines[start_line:]
+                    return {
+                        'log_path': log_path,
+                        'logs': ''.join(selected_lines),
+                        'total_lines': total_lines,
+                        'start_line': start_line,
+                        'end_line': total_lines,
+                        'has_new': True
+                    }
+        except Exception as e:
+            return {'error': str(e), 'logs': '', 'start_line': 0, 'end_line': 0}
+
+    def clear_logs(self, package_id: int) -> bool:
+        """Clear the log file for a package."""
+        package = self.get_package(package_id)
+        if not package:
+            return False
+
+        log_path = self._get_log_path(package['name'])
+
+        if os.path.exists(log_path):
+            try:
+                with open(log_path, 'w') as f:
+                    f.write(f"Logs cleared at {datetime.now().isoformat()}\n")
+                return True
+            except Exception:
+                return False
+        return True

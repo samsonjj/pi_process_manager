@@ -174,3 +174,60 @@ class TestPackageManager:
             manager = PackageManager(app.config['SCRIPTS_DIR'])
             result = manager.unregister(9999)
             assert result is False
+
+    def test_get_logs_no_logs(self, app):
+        """Test getting logs when none exist."""
+        with app.app_context():
+            manager = PackageManager(app.config['SCRIPTS_DIR'])
+
+            script_file = BytesIO(b'#!/bin/bash\necho "test"\n')
+            script_file.filename = 'test.sh'
+            package = manager.register(name='log-test', script_file=script_file)
+
+            logs = manager.get_logs(package['id'])
+            assert 'logs' in logs
+            assert logs['logs'] == ''
+            assert logs['is_empty'] is True
+
+    def test_get_logs_after_run(self, app):
+        """Test getting logs after running a process."""
+        with app.app_context():
+            manager = PackageManager(app.config['SCRIPTS_DIR'])
+
+            # Script that outputs something
+            script_content = b'#!/bin/bash\necho "Hello from test"\n'
+            script_file = BytesIO(script_content)
+            script_file.filename = 'echo.sh'
+            package = manager.register(name='echo-test', script_file=script_file)
+
+            # Start and let it run
+            manager.start_process(package['id'])
+            time.sleep(0.5)
+
+            # Get logs
+            logs = manager.get_logs(package['id'])
+            assert 'logs' in logs
+            assert 'Hello from test' in logs['logs']
+
+    def test_clear_logs(self, app):
+        """Test clearing logs."""
+        with app.app_context():
+            manager = PackageManager(app.config['SCRIPTS_DIR'])
+
+            script_content = b'#!/bin/bash\necho "test output"\n'
+            script_file = BytesIO(script_content)
+            script_file.filename = 'clear.sh'
+            package = manager.register(name='clear-test', script_file=script_file)
+
+            # Start to generate logs
+            manager.start_process(package['id'])
+            time.sleep(0.5)
+
+            # Clear logs
+            result = manager.clear_logs(package['id'])
+            assert result is True
+
+            # Verify logs are cleared
+            logs = manager.get_logs(package['id'])
+            assert 'Logs cleared' in logs['logs']
+            assert 'test output' not in logs['logs']

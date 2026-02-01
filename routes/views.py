@@ -8,7 +8,10 @@ views_bp = Blueprint('views', __name__)
 
 def get_manager() -> PackageManager:
     """Get the package manager instance."""
-    return PackageManager(current_app.config['SCRIPTS_DIR'])
+    return PackageManager(
+        current_app.config['SCRIPTS_DIR'],
+        current_app.config.get('LOGS_DIR')
+    )
 
 
 @views_bp.route('/')
@@ -25,3 +28,15 @@ def index():
 def register():
     """Package registration page."""
     return render_template('register.html')
+
+
+@views_bp.route('/packages/<int:package_id>/logs')
+@login_required
+def logs(package_id: int):
+    """View logs for a package."""
+    manager = get_manager()
+    package = manager.get_package(package_id)
+    if not package:
+        return "Package not found", 404
+    logs = manager.get_logs(package_id)
+    return render_template('logs.html', package=package, logs=logs)

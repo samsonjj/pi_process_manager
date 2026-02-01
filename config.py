@@ -13,6 +13,9 @@ class Config:
     # Scripts directory
     SCRIPTS_DIR = os.path.join(BASE_DIR, 'scripts')
 
+    # Logs directory
+    LOGS_DIR = os.path.join(BASE_DIR, 'logs')
+
     # Admin credentials (change these in production!)
     ADMIN_USERNAME = os.environ.get('ADMIN_USERNAME') or 'admin'
     # Default password: 'admin' - change in production!

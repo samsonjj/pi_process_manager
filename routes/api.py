@@ -8,7 +8,10 @@ api_bp = Blueprint('api', __name__, url_prefix='/api')
 
 def get_manager() -> PackageManager:
     """Get the package manager instance."""
-    return PackageManager(current_app.config['SCRIPTS_DIR'])
+    return PackageManager(
+        current_app.config['SCRIPTS_DIR'],
+        current_app.config.get('LOGS_DIR')
+    )
 
 
 @api_bp.route('/packages', methods=['GET'])
@@ -167,3 +170,43 @@ def get_status(package_id: int):
 
     status = manager.get_process_status(package_id)
     return jsonify(status)
+
+
+@api_bp.route('/packages/<int:package_id>/logs', methods=['GET'])
+@login_required
+def get_logs(package_id: int):
+    """Get the logs for a package's process.
+
+    Query params:
+        lines: Number of lines for initial load (default 100)
+        after_line: If provided, return only lines after this line number
+    """
+    manager = get_manager()
+
+    package = manager.get_package(package_id)
+    if not package:
+        return jsonify({'error': 'Package not found'}), 404
+
+    lines = request.args.get('lines', 100, type=int)
+    after_line = request.args.get('after_line', None, type=int)
+
+    logs = manager.get_logs(package_id, lines=lines, after_line=after_line)
+
+    return jsonify(logs)
+
+
+@api_bp.route('/packages/<int:package_id>/logs', methods=['DELETE'])
+@login_required
+def clear_logs(package_id: int):
+    """Clear the logs for a package."""
+    manager = get_manager()
+
+    package = manager.get_package(package_id)
+    if not package:
+        return jsonify({'error': 'Package not found'}), 404
+
+    success = manager.clear_logs(package_id)
+
+    if success:
+        return jsonify({'message': 'Logs cleared'}), 200
+    return jsonify({'error': 'Failed to clear logs'}), 500

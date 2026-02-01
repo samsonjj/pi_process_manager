@@ -57,6 +57,10 @@
                 Restart
             </button>
             {% endif %}
+            <a href="{{ url_for('views.logs', package_id=package.id) }}"
+                class="px-3 py-1 bg-gray-600 text-white rounded hover:bg-gray-700 text-xs">
+                Logs
+            </a>
             <button hx-delete="{{ url_for('api.unregister_package', package_id=package.id) }}"
                     hx-target="#package-list"
                     hx-swap="innerHTML"

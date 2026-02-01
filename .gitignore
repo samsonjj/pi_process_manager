@@ -50,5 +50,8 @@ Thumbs.db
 # Uploaded scripts (keep .gitkeep)
 scripts/*.sh
 
-# Logs
+# Logs directory (keep .gitkeep)
+logs/*.log
+
+# General log files
 *.log

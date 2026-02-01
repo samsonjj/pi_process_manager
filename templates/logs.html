@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+
+{% block title %}Logs - {{ package.name }} - Process Manager{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+    <div class="flex items-center justify-between">
+        <div>
+            <h2 class="text-2xl font-bold text-gray-800">Logs: {{ package.name }}</h2>
+            <p class="text-gray-600">{{ package.description or 'No description' }}</p>
+        </div>
+        <div class="flex gap-2">
+            <button id="clear-logs-btn"
+                    class="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700">
+                Clear Logs
+            </button>
+            <a href="{{ url_for('views.index') }}"
+                class="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700">
+                Back to Dashboard
+            </a>
+        </div>
+    </div>
+</div>
+
+<div class="bg-white rounded-lg shadow-md p-4">
+    <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-4">
+            <span class="text-sm text-gray-500">
+                Status:
+                {% if package.status == 'running' %}
+                <span class="px-2 py-1 bg-green-100 text-green-800 rounded">Running</span>
+                {% elif package.status == 'stopped' %}
+                <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded">Stopped</span>
+                {% elif package.status == 'crashed' %}
+                <span class="px-2 py-1 bg-red-100 text-red-800 rounded">Crashed</span>
+                {% endif %}
+            </span>
+            <span id="line-count" class="text-sm text-gray-500"></span>
+        </div>
+        <div class="flex items-center gap-2">
+            <span id="auto-scroll-status" class="text-xs text-gray-400"></span>
+            <button id="refresh-btn"
+                    class="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 text-sm">
+                Refresh
+            </button>
+        </div>
+    </div>
+
+    <div id="hidden-lines-banner" class="hidden bg-gray-800 text-gray-300 px-4 py-2 rounded-t-lg text-sm flex items-center justify-between">
+        <span id="hidden-lines-text"></span>
+        <div class="flex gap-2">
+            <button id="show-more-btn" class="px-2 py-1 bg-blue-600 text-white rounded text-xs hover:bg-blue-700">Show +100</button>
+            <button id="show-all-btn" class="px-2 py-1 bg-gray-600 text-white rounded text-xs hover:bg-gray-700">Show all</button>
+        </div>
+    </div>
+    <pre id="logs-container" class="bg-gray-900 text-green-400 p-4 rounded-b-lg overflow-x-auto text-sm font-mono h-96 overflow-y-auto"></pre>
+</div>
+
+<script>
+(function() {
+    const packageId = {{ package.id }};
+    const logsContainer = document.getElementById('logs-container');
+    const lineCountEl = document.getElementById('line-count');
+    const autoScrollStatus = document.getElementById('auto-scroll-status');
+    const clearBtn = document.getElementById('clear-logs-btn');
+    const refreshBtn = document.getElementById('refresh-btn');
+    const hiddenLinesBanner = document.getElementById('hidden-lines-banner');
+    const hiddenLinesText = document.getElementById('hidden-lines-text');
+    const showMoreBtn = document.getElementById('show-more-btn');
+    const showAllBtn = document.getElementById('show-all-btn');
+
+    let currentStartLine = 0;
+    let currentEndLine = 0;
+    let isAutoScroll = true;
+    let pollInterval = null;
+
+    // Track if user is at bottom
+    function isAtBottom() {
+        return (logsContainer.scrollHeight - logsContainer.scrollTop - logsContainer.clientHeight) < 30;
+    }
+
+    // Update auto-scroll status display
+    function updateAutoScrollStatus() {
+        autoScrollStatus.textContent = isAutoScroll ? 'Auto-scroll: ON' : 'Auto-scroll: OFF (scroll down to resume)';
+    }
+
+    // Scroll to bottom
+    function scrollToBottom() {
+        logsContainer.scrollTop = logsContainer.scrollHeight;
+    }
+
+    // Update hidden lines banner
+    function updateHiddenLinesBanner() {
+        if (currentStartLine > 0) {
+            hiddenLinesBanner.classList.remove('hidden');
+            hiddenLinesText.textContent = `${currentStartLine} lines hidden`;
+            logsContainer.classList.remove('rounded-lg');
+            logsContainer.classList.add('rounded-b-lg');
+        } else {
+            hiddenLinesBanner.classList.add('hidden');
+            logsContainer.classList.remove('rounded-b-lg');
+            logsContainer.classList.add('rounded-lg');
+        }
+    }
+
+    // Fetch logs from API
+    async function fetchLogs(options = {}) {
+        try {
+            let url = `/api/packages/${packageId}/logs`;
+            const params = new URLSearchParams();
+
+            if (options.afterLine !== undefined) {
+                params.set('after_line', options.afterLine);
+            }
+            if (options.lines !== undefined) {
+                params.set('lines', options.lines);
+            }
+
+            if (params.toString()) {
+                url += '?' + params.toString();
+            }
+
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Failed to fetch logs');
+
+            return await response.json();
+        } catch (error) {
+            console.error('Error fetching logs:', error);
+            return null;
+        }
+    }
+
+    // Load more logs by increasing the line count
+    async function loadMoreLogs(additionalLines) {
+        if (currentStartLine <= 0) return;
+
+        // Calculate how many total lines to fetch
+        const currentlyShowing = currentEndLine - currentStartLine;
+        const newLinesToShow = additionalLines === 'all'
+            ? currentEndLine  // Fetch all lines up to current end
+            : currentlyShowing + additionalLines;
+
+        // Save scroll height before reload
+        const oldScrollHeight = logsContainer.scrollHeight;
+        const oldScrollTop = logsContainer.scrollTop;
+
+        // Fetch with more lines
+        const data = await fetchLogs({ lines: newLinesToShow });
+        if (data && data.logs) {
+            logsContainer.textContent = data.logs;
+            currentStartLine = data.start_line || 0;
+            // Keep currentEndLine as is - poll will update it
+            lineCountEl.textContent = `Lines: ${data.total_lines || 0}`;
+            updateHiddenLinesBanner();
+
+            // Restore scroll position (keep user at same visual position)
+            const newScrollHeight = logsContainer.scrollHeight;
+            const addedHeight = newScrollHeight - oldScrollHeight;
+            logsContainer.scrollTop = oldScrollTop + addedHeight;
+        }
+    }
+
+    // Initial load
+    async function loadInitialLogs(lines = 100) {
+        const data = await fetchLogs({ lines: lines });
+        if (data) {
+            if (data.is_empty) {
+                logsContainer.textContent = '(No logs yet)';
+                currentStartLine = 0;
+            } else {
+                logsContainer.textContent = data.logs;
+                currentStartLine = data.start_line || 0;
+            }
+            currentEndLine = data.end_line || 0;
+            lineCountEl.textContent = `Lines: ${data.total_lines || 0}`;
+            updateHiddenLinesBanner();
+            scrollToBottom();
+        }
+    }
+
+    // Poll for new logs
+    async function pollForNewLogs() {
+        const data = await fetchLogs({ afterLine: currentEndLine });
+        if (data && data.has_new && data.logs) {
+            // Append new content
+            logsContainer.textContent += data.logs;
+            currentEndLine = data.end_line;
+            lineCountEl.textContent = `Lines: ${data.total_lines}`;
+
+            // Auto-scroll if enabled
+            if (isAutoScroll) {
+                scrollToBottom();
+            }
+        }
+    }
+
+    // Clear logs
+    async function clearLogs() {
+        if (!confirm('Are you sure you want to clear the logs?')) return;
+
+        try {
+            const response = await fetch(`/api/packages/${packageId}/logs`, {
+                method: 'DELETE'
+            });
+
+            if (response.ok) {
+                currentEndLine = 0;
+                await loadInitialLogs();
+            }
+        } catch (error) {
+            console.error('Error clearing logs:', error);
+        }
+    }
+
+    // Event listeners
+    logsContainer.addEventListener('scroll', function() {
+        const atBottom = isAtBottom();
+        if (atBottom && !isAutoScroll) {
+            isAutoScroll = true;
+            updateAutoScrollStatus();
+        } else if (!atBottom && isAutoScroll) {
+            isAutoScroll = false;
+            updateAutoScrollStatus();
+        }
+    });
+
+    clearBtn.addEventListener('click', clearLogs);
+
+    refreshBtn.addEventListener('click', async function() {
+        currentEndLine = 0;
+        currentStartLine = 0;
+        await loadInitialLogs();
+    });
+
+    showMoreBtn.addEventListener('click', async function() {
+        await loadMoreLogs(100);
+    });
+
+    showAllBtn.addEventListener('click', async function() {
+        await loadMoreLogs('all');
+    });
+
+    // Initialize
+    updateAutoScrollStatus();
+    loadInitialLogs();
+
+    // Start polling every 2 seconds
+    pollInterval = setInterval(pollForNewLogs, 2000);
+
+    // Cleanup on page leave
+    window.addEventListener('beforeunload', function() {
+        if (pollInterval) clearInterval(pollInterval);
+    });
+})();
+</script>
+{% endblock %}

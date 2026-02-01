@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Process Manager{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+    <h2 class="text-2xl font-bold text-gray-800">Registered Packages</h2>
+    <p class="text-gray-600">Manage your packages and their running processes</p>
+</div>
+
+<div id="package-list" hx-get="{{ url_for('api.list_packages') }}" hx-trigger="every 5s" hx-swap="none">
+    {% include "partials/package_list.html" %}
+</div>
+
+<div class="mt-6">
+    <a href="{{ url_for('views.register') }}"
+        class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700">
+        <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+        </svg>
+        Register New Package
+    </a>
+</div>
+{% endblock %}

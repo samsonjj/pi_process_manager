@@ -33,7 +33,7 @@ A lightweight web-based process management tool for Raspberry Pi that allows rem
 │                      Web Browser (MacBook)                   │
 └─────────────────────────────────────────────────────────────┘
                               │
-                              │ HTTP (port 5000)
+                              │ HTTP (port 5001)
                               ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                    Raspberry Pi                              │
@@ -194,7 +194,7 @@ class PackageManager:
 1. **Script Validation**: Only accept `.sh` files, check for shell shebang
 2. **Path Traversal**: Sanitize filenames, store in dedicated directory
 3. **Network Access**:
-   - Local: Bind to `0.0.0.0:5000`
+   - Local: Bind to `0.0.0.0:5001`
    - Public: Use reverse proxy (nginx) with HTTPS
 4. **Process Isolation**: Run scripts as non-root user if possible
 

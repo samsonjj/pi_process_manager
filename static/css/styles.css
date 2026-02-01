@@ -1,0 +1,70 @@
+/* Custom styles for Pi Process Manager */
+
+/* HTMX loading indicator */
+.htmx-request {
+    opacity: 0.7;
+    transition: opacity 200ms ease-in;
+}
+
+.htmx-request button {
+    cursor: wait;
+}
+
+/* Button disabled state during HTMX request */
+.htmx-request button:disabled {
+    opacity: 0.5;
+}
+
+/* Smooth transitions for status changes */
+tr {
+    transition: background-color 200ms ease-in-out;
+}
+
+/* Highlight row on status change */
+tr.htmx-settling {
+    background-color: #fef3c7;
+}
+
+/* Form file input styling */
+input[type="file"]::file-selector-button {
+    cursor: pointer;
+}
+
+/* Toast/notification animations */
+@keyframes slideIn {
+    from {
+        transform: translateY(-100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+.notification {
+    animation: slideIn 0.3s ease-out;
+}
+
+/* Status badge pulse animation for running processes */
+@keyframes pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.7;
+    }
+}
+
+.bg-green-100.text-green-800 {
+    animation: pulse 2s ease-in-out infinite;
+}
+
+/* Responsive table on small screens */
+@media (max-width: 768px) {
+    table {
+        display: block;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+}

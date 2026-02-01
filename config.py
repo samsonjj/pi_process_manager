@@ -37,6 +37,10 @@ class DevelopmentConfig(Config):
 class ProductionConfig(Config):
     DEBUG = False
 
+    # In production, ADMIN_PASSWORD_HASH must be set via environment variable
+    # Validation happens in app.create_app() to avoid import-time errors
+    ADMIN_PASSWORD_HASH = os.environ.get('ADMIN_PASSWORD_HASH')
+
 
 class TestingConfig(Config):
     TESTING = True

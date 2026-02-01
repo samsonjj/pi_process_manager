@@ -18,6 +18,12 @@ def create_app(config_name: str = None) -> Flask:
         app.config.from_object(TestingConfig)
     elif config_name == 'production':
         app.config.from_object(ProductionConfig)
+        # Validate required production settings
+        if not app.config.get('ADMIN_PASSWORD_HASH'):
+            raise ValueError(
+                "ADMIN_PASSWORD_HASH environment variable is required in production. "
+                "Generate one with: just gen-password <your_password>"
+            )
     else:
         app.config.from_object(DevelopmentConfig)
 

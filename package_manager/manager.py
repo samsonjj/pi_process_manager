@@ -46,6 +46,17 @@ class PackageManager:
                 script_file.seek(0)
                 f.write(script_file.read())
 
+        # Normalize line endings to the host OS format
+        with open(script_path, 'rb') as f:
+            content = f.read()
+        if os.linesep == '\n':
+            content = content.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+        elif os.linesep == '\r\n':
+            content = content.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+            content = content.replace(b'\n', b'\r\n')
+        with open(script_path, 'wb') as f:
+            f.write(content)
+
         # Validate it's a shell script (check for shebang)
         with open(script_path, 'r') as f:
             first_line = f.readline()
